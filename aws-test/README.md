@@ -7,7 +7,7 @@ It is separate from the Onyx server, and it adds no route to it.
 
 ## Run it
 
-1. Sign in to the AWS account for Onyx and open [CloudShell in N. Virginia](https://us-east-1.console.aws.amazon.com/cloudshell/home?region=us-east-1).
+1. Sign in to the AWS account that the test should use and open [CloudShell in N. Virginia](https://us-east-1.console.aws.amazon.com/cloudshell/home?region=us-east-1).
    CloudShell uses your console login, so you need no access key.
 2. Paste this line.
 
@@ -15,16 +15,17 @@ It is separate from the Onyx server, and it adds no route to it.
    cd /tmp && rm -rf onyx-browser && git clone -q --depth 1 https://github.com/seahsky/onyx-browser && bash onyx-browser/aws-test/run.sh
    ```
 
-3. Compare the account number on the screen with the Onyx account, then type `yes`.
+3. Check the account number on the screen, then type `yes`.
 4. Wait about 35 minutes, and press Enter every 10 minutes.
    CloudShell closes when no key is pressed for 20 to 30 minutes.
    If it closes, open it again and paste the same line. The script continues after the last finished test.
 5. Copy the lines between `===== results` and `===== end =====`.
 
 The script makes a CloudFormation stack named `onyx` and a Lambda function named `onyx-browser`.
-If the stack exists already, the script updates it.
+If they exist already from an earlier run, the script updates them.
+The account can hold other projects: the script stops before any change if one of them already uses these two names.
 Only callers with rights in your account can invoke the function, because it has no public address.
-One full run costs less than $0.01 by estimate, and almost all of it is inside the free Lambda allowance.
+One full run costs about $0.01 by estimate if other projects already use the account's free Lambda allowance, and less if not.
 
 ## Delete it
 

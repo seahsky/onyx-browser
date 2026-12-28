@@ -8,7 +8,8 @@ export AWS_REGION=us-east-1 AWS_PAGER=""
 WHO=$(aws sts get-caller-identity --query '[Account,Arn]' --output text)
 ACCOUNT=${WHO%%[[:space:]]*}
 printf '\nAWS account:  %s\nSigned in as: %s\nRegion:       %s\n\n' "$ACCOUNT" "${WHO##*[[:space:]]}" "$AWS_REGION"
-read -rp "Is this the AWS account for Onyx? Type yes to continue: " ANSWER
+echo "This touches only the stack onyx, the function onyx-browser, and what that stack holds. Other projects in the account stay as they are."
+read -rp "Is this the AWS account that the test should use? Type yes to continue: " ANSWER
 [ "$ANSWER" = yes ] || { echo "Stopped. Nothing changed."; exit 1; }
 
 export FUNCTION=onyx-browser BUCKET=onyx-sessions-$ACCOUNT
@@ -24,23 +25,33 @@ stack_failed() {
 }
 delete_stack() { aws cloudformation delete-stack --stack-name onyx; aws cloudformation wait stack-delete-complete --stack-name onyx || stack_failed; }
 
+# The account can hold other projects, and AWS overwrites a stack or a function that has the same name.
+STACK=$(or_missing aws cloudformation describe-stacks --stack-name onyx --query 'Stacks[0].[StackStatus,Description]' --output text)
+[[ $STACK == *"does not exist"* || $STACK == *"Onyx browser test."* ]] || { echo "This account has a stack named onyx that is not from this test. Stopped. Nothing changed."; exit 1; }
+ROLE=$(or_missing aws lambda get-function-configuration --function-name $FUNCTION --query Role --output text)
+[[ $ROLE == *ResourceNotFound* || $ROLE == "arn:aws:iam::$ACCOUNT:role/onyx-browser" ]] || { echo "This account has a function named $FUNCTION that is not from this test. Stopped. Nothing changed."; exit 1; }
+
 # The first version of this stack had a deploy user. CloudFormation cannot delete a user that still has an access key.
-KEYS=$(or_missing aws iam list-access-keys --user-name onyx-deployer --query 'AccessKeyMetadata[].AccessKeyId' --output text)
-if [[ $KEYS != *NoSuchEntity* ]]; then
-  for KEY in $KEYS; do aws iam delete-access-key --user-name onyx-deployer --access-key-id "$KEY"; echo "Deleted the access key $KEY of onyx-deployer. The test does not use it."; done
+DEPLOYER=$(or_missing aws cloudformation describe-stack-resource --stack-name onyx --logical-resource-id Deployer --query StackResourceDetail.PhysicalResourceId --output text)
+if [ "$DEPLOYER" = onyx-deployer ]; then
+  KEYS=$(or_missing aws iam list-access-keys --user-name onyx-deployer --query 'AccessKeyMetadata[].AccessKeyId' --output text)
+  if [[ $KEYS != *NoSuchEntity* ]]; then
+    for KEY in $KEYS; do aws iam delete-access-key --user-name onyx-deployer --access-key-id "$KEY"; echo "Deleted the access key $KEY of onyx-deployer. The test does not use it."; done
+  fi
 fi
 
 if [ "${1:-}" = clean ]; then
   or_missing aws lambda delete-function --function-name $FUNCTION >/dev/null
-  or_missing aws s3 rm "s3://$BUCKET" --recursive --only-show-errors >/dev/null
-  delete_stack
+  if [[ $STACK != *"does not exist"* ]]; then
+    or_missing aws s3 rm "s3://$BUCKET" --recursive --only-show-errors >/dev/null
+    delete_stack
+  fi
   echo "Deleted the function, the sessions, the images and the stack. The results are still in $RESULTS."; exit
 fi
 
 echo "1 of 3: storage, image store and role"
-STATUS=$(or_missing aws cloudformation describe-stacks --stack-name onyx --query 'Stacks[0].StackStatus' --output text)
 # CloudFormation cannot update a stack whose creation failed. Such a stack holds nothing.
-[ "$STATUS" != ROLLBACK_COMPLETE ] || delete_stack
+[[ $STACK != ROLLBACK_COMPLETE* ]] || delete_stack
 aws cloudformation deploy --stack-name onyx --template-file bootstrap.yaml --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset || stack_failed
 
 echo "2 of 3: the browser image and the function"
