@@ -1,0 +1,48 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Onyx browser test. Creates the storage, the image store, the log and the function's role. run.sh creates the function.
+
+Resources:
+  Sessions:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub onyx-sessions-${AWS::AccountId}
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      LifecycleConfiguration:
+        Rules:
+          # Snapshots hold live login cookies, so they must not outlive the test.
+          - { Id: expire-login-snapshots, Status: Enabled, ExpirationInDays: 1 }
+
+  Images:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: onyx-browser
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":2},"action":{"type":"expire"}}]}'
+      # Lambda writes this policy itself when it is missing, and the stack would not know about that change.
+      RepositoryPolicyText:
+        Version: "2012-10-17"
+        Statement:
+          - { Sid: LambdaPull, Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"] }
+
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/onyx-browser, RetentionInDays: 7 }
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: onyx-browser
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: onyx-browser
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !GetAtt Logs.Arn }
+              - { Effect: Allow, Action: ["s3:GetObject", "s3:PutObject"], Resource: [!Sub "${Sessions.Arn}/sessions/*", !Sub "${Sessions.Arn}/orders/*"] }
+              # Without the list right, S3 answers 403 instead of 404 for a session that does not exist yet.
+              - { Effect: Allow, Action: "s3:ListBucket", Resource: !GetAtt Sessions.Arn }
