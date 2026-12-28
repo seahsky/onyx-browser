@@ -1,0 +1,21 @@
+2026-12-27. The real image under AWS's Lambda runtime interface emulator: 2 GB, 1.16 vCPU, read-only disk except /tmp, no root. S3 was an emulator (moto).
+These are not AWS timings.
+
+Image: Node 24, Chromium 158, 165 MB compressed.
+State: a new environment keeps the login cookie, JS cookie, localStorage, sessionStorage, IndexedDB, private files, form fields and scroll. It loses page memory.
+Order safety: same step twice at once 1 order (one ran, one refused), retried later 1 order (stored reply), crash before save 1 order (retry says "interrupted" after 31 s).
+Browser killed during a step: the call fails, the retry says "interrupted" at once, and the next step works.
+
+Step time in the handler, median (range), 5 runs. Node start adds about 0.45 s to a new environment.
+  pypi.org       from S3 870 ms (838 to 920)      from memory 94 ms (48 to 108)
+  nodejs.org/en  from S3 1326 ms (1235 to 1344)   from memory 2087 ms (1910 to 2133) when the step follows at once, because the page is still running its own scripts
+
+Faults found and fixed in this round:
+  1. Chromium died on every https page, because the base image has no SQLite library.
+  2. A step on an empty tab or a failed page load failed while saving.
+  3. After the browser died, the session stayed locked until the 30 s deadline.
+
+2026-12-28. The image is now built with crane, without Docker, and the state and safety test gave the same results on it.
+run.sh ran against a local AWS stand-in (moto) with 1 processor and 2 GB, as in CloudShell: setup, build, deploy, a stop, a continued run, all five tests with short waits, and clean-up.
+It also ran on a stack from the first template, which had a deploy user with an access key.
+The stand-in does not check IAM rights, and it does not support EmptyOnDelete, so the images were deleted by hand there. Only a real account can prove those two.

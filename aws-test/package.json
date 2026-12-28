@@ -1,0 +1,15 @@
+{
+  "name": "onyx-browser-aws-test",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "tsc -p ." },
+  "dependencies": { "playwright-core": "^1.66.1" },
+  "devDependencies": {
+    "@aws-sdk/client-lambda": "^3.1197.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@sparticuz/chromium": "^158.0.1",
+    "@types/node": "^24",
+    "esbuild": "^0.28.0",
+    "typescript": "^7.1.2"
+  }
+}
